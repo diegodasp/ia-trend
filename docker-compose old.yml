@@ -1,0 +1,86 @@
+version: "3.8"
+
+services:
+
+  evolution-db:
+    image: postgres:15
+    container_name: evolution-db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: evolution
+    volumes:
+      - evolution_db:/var/lib/postgresql/data
+    networks:
+      - evolution-net
+
+  evolution-redis:
+    image: redis:7
+    container_name: evolution-redis
+    restart: always
+    networks:
+      - evolution-net
+
+  evolution-api:
+    image: atendai/evolution-api:v2.2.0
+    container_name: evolution_api
+    restart: always
+
+    depends_on:
+      - evolution-db
+      - evolution-redis
+
+    ports:
+      - "8080:8080"
+
+    environment:
+      # 🔥 BANCO
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://postgres:postgres@evolution-db:5432/evolution
+
+      # 🔥 AUTENTICAÇÃO
+      AUTHENTICATION_TYPE: apikey
+      AUTHENTICATION_API_KEY: minha_api_key
+
+      # 🔥 SERVIDOR
+      SERVER_PORT: 8080
+
+      # 🔥 REDIS CACHE
+      CACHE_REDIS_ENABLED: true
+      CACHE_REDIS_URI: redis://evolution-redis:6379
+
+      # 💥 ESSA AQUI É A CRÍTICA (RESOLVE O SEU PROBLEMA)
+      CONFIG_SESSION_STORE: sqlite
+
+      # 🔥 GARANTE PERSISTÊNCIA E EVITA BUG
+      STORE_MESSAGES: true
+      STORE_CONTACTS: true
+      STORE_CHATS: true
+
+    volumes:
+      - evolution_instances:/evolution/instances
+
+    networks:
+      - evolution-net
+      - traefik-net
+
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=n8n-traefik_app_network"
+      - "traefik.http.routers.evo.rule=Host(`evo.rspdataanalysis.com.br`)"
+      - "traefik.http.routers.evo.entrypoints=websecure"
+      - "traefik.http.routers.evo.tls.certresolver=le"
+      - "traefik.http.services.evo.loadbalancer.server.port=8080"
+
+networks:
+  evolution-net:
+    driver: bridge
+
+  traefik-net:
+    external: true
+    name: n8n-traefik_app_network
+
+volumes:
+  evolution_db:
+  evolution_instances:

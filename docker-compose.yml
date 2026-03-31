@@ -1,0 +1,41 @@
+version: "3.8"
+
+services:
+
+  ia-trend-backend:
+    container_name: ia-trend-backend
+    build: ./backend
+    restart: always
+    
+    volumes:
+      - /app/ia-trend/data:/app/data
+
+    networks:
+      - traefik-net
+
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.trend-backend.rule=Host(`trend.rspdataanalysis.com.br`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.trend-backend.entrypoints=websecure"
+      - "traefik.http.routers.trend-backend.tls.certresolver=le"
+      - "traefik.http.services.trend-backend.loadbalancer.server.port=8000"
+
+  ia-trend-frontend:
+    container_name: ia-trend-frontend
+    build: ./frontend
+    restart: always
+
+    networks:
+      - traefik-net
+
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.trend-frontend.rule=Host(`trend.rspdataanalysis.com.br`)"
+      - "traefik.http.routers.trend-frontend.entrypoints=websecure"
+      - "traefik.http.routers.trend-frontend.tls.certresolver=le"
+      - "traefik.http.services.trend-frontend.loadbalancer.server.port=80"
+
+networks:
+  traefik-net:
+    external: true
+    name: n8n-traefik_app_network
