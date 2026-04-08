@@ -9,6 +9,7 @@ services:
     
     volumes:
       - /app/ia-trend/data:/app/data
+      - /app/ia-trend/waha:/app/waha
 
     networks:
       - traefik-net

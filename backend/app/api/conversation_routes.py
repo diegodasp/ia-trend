@@ -58,14 +58,15 @@ def inbox(
     conversations = (
         db.query(
             Conversation.id,
+            Conversation.contact_id,
             Conversation.stage_id,
             Contact.name,
             func.max(Message.id).label("last_message_id")
         )
-        .join(Contact, Conversation.contact_id == Contact.id)
+        .outerjoin(Contact, Conversation.contact_id == Contact.id)
         .join(Message, Message.conversation_id == Conversation.id)
         .filter(Conversation.company_id == company_id)
-        .group_by(Conversation.id, Conversation.stage_id, Contact.name)
+        .group_by(Conversation.id, Conversation.contact_id, Conversation.stage_id, Contact.name)
         .order_by(func.max(Message.id).desc())
         .all()
     )
@@ -88,7 +89,8 @@ def inbox(
 
         result.append({
             "conversation_id": conv.id,
-            "contact_name": conv.name,
+            "contact_id": conv.contact_id,
+            "contact_name": conv.name if conv.name else "Sem nome",
             "last_message": last_message.content if last_message else "",
             "unread": unread_count,
             "stage_id": conv.stage_id

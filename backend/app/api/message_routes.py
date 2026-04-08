@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
+from sqlalchemy import asc
 import asyncio
 import requests
 
@@ -7,9 +8,11 @@ from app.database.database import SessionLocal
 from app.models.message import Message
 from app.models.contact import Contact
 from app.models.conversation import Conversation
+from app.models.connection import Connection  # 🔥 NOVO
 from app.schemas.message_schema import MessageCreate
 from app.services.message_service import create_message
 from app.websocket.chat_socket import broadcast
+from datetime import datetime, timezone
 
 router = APIRouter()
 
@@ -42,12 +45,18 @@ async def send_message(message: MessageCreate, db: Session = Depends(get_db)):
     if not contact:
         return {"error": "Contato não encontrado"}
 
-    # 📤 ENVIA PARA O WAHA
+    # 🔥 BUSCA A CONEXÃO DA EMPRESA
+    connection = db.query(Connection).filter(
+        Connection.company_id == conversation.company_id
+    ).first()
 
+    if not connection:
+        return {"error": "Conexão não encontrada para essa empresa"}
+
+    # 📤 ENVIA PARA O WAHA
     chat_id = contact.phone
     if "@c.us" not in chat_id:
         chat_id = f"{chat_id}@c.us"
-
 
     try:
         response = requests.post(
@@ -56,12 +65,14 @@ async def send_message(message: MessageCreate, db: Session = Depends(get_db)):
                 "X-Api-Key": "ac8be191b6a342e7b845d6b769abc272"
             },
             json={
-                "session": "default",
+                "session": connection.session_name,  # 🔥 MULTI SESSÃO
                 "chatId": chat_id,
                 "text": message.content
             }
         )
+
         print("🚀 SEND_MESSAGE FOI CHAMADO")
+        print("📤 Session:", connection.session_name)
         print("📤 Enviado para WAHA:", response.status_code, response.text)
 
     except Exception as e:
@@ -78,8 +89,11 @@ async def send_message(message: MessageCreate, db: Session = Depends(get_db)):
     # 🔥 WEBSOCKET
     await broadcast({
         "type": "new_message",
-        "conversation_id": message.conversation_id,
-        "content": message.content
+        "conversation_id": conversation.id,
+        "id": new_message.id,
+        "content": new_message.content,
+        "sender": new_message.sender,
+        "created_at": new_message.created_at.isoformat() if new_message.created_at else None
     })
 
     return new_message
@@ -97,6 +111,10 @@ def get_conversation_messages(conversation_id: int, db: Session = Depends(get_db
 
     messages = db.query(Message).filter(
         Message.conversation_id == conversation_id
+    ).order_by(
+        Message.created_at.is_(None),
+        Message.created_at.asc(),
+        Message.id.asc()
     ).all()
 
     return messages
@@ -147,9 +165,10 @@ async def receive_message(
     # 💬 Cria mensagem
     message = Message(
         content=content,
-        sender="client",
+        sender="agent",
         is_read=False,
-        conversation_id=conversation.id
+        conversation_id=conversation.id,
+        created_at=datetime.now(timezone.utc)
     )
 
     db.add(message)
@@ -161,7 +180,10 @@ async def receive_message(
         broadcast({
             "type": "new_message",
             "conversation_id": conversation.id,
-            "content": message.content
+            "id": message.id,
+            "content": message.content,
+            "sender": message.sender,
+            "created_at": message.created_at.isoformat() if message.created_at else None
         })
     )
 
@@ -189,7 +211,7 @@ def mark_conversation_as_read(conversation_id: int, db: Session = Depends(get_db
     }
 
 
-# 👁️ Marcar como lida (versão 2 - usada no frontend)
+# 👁️ Marcar como lida (versão 2)
 @router.patch("/conversations/{conversation_id}/mark-read")
 def mark_messages_as_read(conversation_id: int, db: Session = Depends(get_db)):
 

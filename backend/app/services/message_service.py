@@ -1,4 +1,5 @@
 from app.models.message import Message
+from datetime import datetime, timezone
 
 
 def create_message(db, content, sender, conversation_id):
@@ -9,7 +10,8 @@ def create_message(db, content, sender, conversation_id):
         content=content,
         sender=sender,
         is_read=is_read,
-        conversation_id=conversation_id
+        conversation_id=conversation_id,
+        created_at=datetime.now(timezone.utc)
     )
 
     db.add(new_message)

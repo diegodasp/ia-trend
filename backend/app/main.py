@@ -10,6 +10,9 @@ from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.kanban_stage import KanbanStage
 from app.models.quick_reply import QuickReply
+from app.api.connections import router as connections_router
+from datetime import datetime, timezone
+
 
 from app.api.company_routes import router as company_router
 from app.api.user_routes import router as user_router
@@ -43,7 +46,8 @@ app.include_router(conversation_router)
 app.include_router(message_router)
 app.include_router(kanban_stage_router)
 app.include_router(quick_reply_router)
-
+app.include_router(connections_router)
+app.include_router(connections_router, prefix="/api")
 
 @app.get("/")
 def home():
@@ -58,12 +62,26 @@ async def webhook(request: Request):
     print("📩 RECEBIDO DO WAHA:")
     print(data)
 
-    payload = data.get("payload", {})
-    phone = payload.get("from")
-    body = payload.get("body")
+    payload = data.get("payload") or data
 
-    if not phone or not body:
+    raw_phone = payload.get("from")
+
+    if not raw_phone:
+        print("⚠️ Evento ignorado - sem from")
         return {"status": "ignored"}
+
+    # 🔥 valida se é usuário (evita grupo e eventos errados)
+    if "@c.us" not in raw_phone:
+        print("⚠️ Ignorado - não é usuário:", raw_phone)
+        return {"status": "ignored"}
+
+    # 🔥 limpar telefone
+    phone = raw_phone.split("@")[0]
+
+    print("📞 TELEFONE EXTRAÍDO:", phone)
+
+    # 🔥 body pode ser vazio (mídia)
+    body = payload.get("body") or ""
 
     db = SessionLocal()
 
@@ -73,7 +91,7 @@ async def webhook(request: Request):
 
         if not contact:
             contact = Contact(
-                name=phone,
+                name=f"Cliente {phone[-4:]}",
                 phone=phone,
                 company_id=1
             )
@@ -95,13 +113,33 @@ async def webhook(request: Request):
             db.commit()
             db.refresh(conversation)
 
+
+        has_media = payload.get("hasMedia", False)
+        media = payload.get("media", {})
+
+        if has_media and media:
+            raw_url = media.get("url")
+
+            # 🔥 corrigir localhost → domínio real
+            content = raw_url.replace(
+                "http://localhost:3000",
+                "https://trend.rspdataanalysis.com.br/waha"
+            )
+
+        else:
+            content = body
+
         # 3️⃣ Salvar mensagem
         message = Message(
             conversation_id=conversation.id,
-            content=body,
-            sender="contact",
-            is_read=False
+            content=content,
+            sender="client",
+            is_read=False,
+            created_at=datetime.now(timezone.utc)
         )
+
+        print("📥 RECEBENDO MENSAGEM:", content)
+        print("📅 TIMESTAMP:", datetime.now(timezone.utc))
 
         db.add(message)
         db.commit()
@@ -131,3 +169,46 @@ async def websocket_chat(websocket: WebSocket):
     except Exception as e:
         print("❌ Erro no WebSocket:", e)
         disconnect(websocket)
+
+
+@app.get("/fix-contacts")
+def fix_contacts():
+    db = SessionLocal()
+
+    try:
+        contacts = db.query(Contact).all()
+
+        for contact in contacts:
+
+            raw_phone = contact.phone
+
+            # Ignorar lixo
+            if "broadcast" in raw_phone or "@g.us" in raw_phone:
+                continue
+
+            # Limpar telefone
+            clean_phone = raw_phone.split("@")[0]
+
+            # Atualizar telefone
+            contact.phone = clean_phone
+
+            # Atualizar nome
+            contact.name = f"Cliente {clean_phone[-4:]}"
+
+        db.commit()
+
+        return {"status": "ok", "message": "Contatos corrigidos"}
+
+    except Exception as e:
+        return {"status": "error", "detail": str(e)}
+
+    finally:
+        db.close()
+
+from fastapi.responses import FileResponse
+
+@app.get("/qr-image")
+def get_qr_image():
+    path = "/app/waha/qr.png"  # ajuste se necessário
+
+    return FileResponse(path, media_type="image/png")

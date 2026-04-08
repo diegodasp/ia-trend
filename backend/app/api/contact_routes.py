@@ -35,3 +35,28 @@ def create_contact(contact: ContactCreate, db: Session = Depends(get_db)):
 @router.get("/contacts")
 def list_contacts(db: Session = Depends(get_db)):
     return db.query(Contact).all()
+
+
+@router.put("/contacts/{contact_id}")
+def update_contact(
+    contact_id: int,
+    data: dict,
+    db: Session = Depends(get_db)
+):
+    contact = db.query(Contact).filter(Contact.id == contact_id).first()
+
+    if not contact:
+        return {"error": "Contact not found"}
+
+    # Atualiza nome se enviado
+    if "name" in data:
+        contact.name = data["name"]
+
+    db.commit()
+    db.refresh(contact)
+
+    return {
+        "id": contact.id,
+        "name": contact.name,
+        "phone": contact.phone
+    }

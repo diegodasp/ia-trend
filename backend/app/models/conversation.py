@@ -5,6 +5,7 @@ from sqlalchemy import DateTime, String
 from app.database.database import Base
 
 
+
 class Conversation(Base):
 
     __tablename__ = "conversations"
@@ -21,6 +22,13 @@ class Conversation(Base):
 
     stage = relationship("KanbanStage")
 
+    # 🔥 NOVO — relacionamento com empresa
+    company = relationship("Company")
+
     followup_at = Column(DateTime, nullable=True)
 
     followup_note = Column(String, nullable=True)
+
+    connection_id = Column(Integer, ForeignKey("connections.id"))
+
+    connection = relationship("Connection")
