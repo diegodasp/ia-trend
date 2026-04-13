@@ -10,13 +10,14 @@ services:
     volumes:
       - /app/ia-trend/data:/app/data
       - /app/ia-trend/waha:/app/waha
+      - ./uploads:/app/uploads
 
     networks:
       - traefik-net
 
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.trend-backend.rule=Host(`trend.rspdataanalysis.com.br`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.trend-backend.rule=Host(`trend.rspdataanalysis.com.br`) && (PathPrefix(`/api`) || PathPrefix(`/uploads`))"
       - "traefik.http.routers.trend-backend.entrypoints=websecure"
       - "traefik.http.routers.trend-backend.tls.certresolver=le"
       - "traefik.http.services.trend-backend.loadbalancer.server.port=8000"

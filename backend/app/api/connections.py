@@ -13,7 +13,7 @@ router = APIRouter()
 
 # 🔹 CONFIG WAHA
 WAHA_URL = "http://waha:3000"
-WAHA_API_KEY = "ac8be191b6a342e7b845d6b769abc272"
+WAHA_API_KEY = "super123"
 
 
 # 🔹 conexão com banco
@@ -121,8 +121,6 @@ def start_waha_session(company_id: int):
     except Exception as e:
         return {"error": str(e)}
 
-
-# 🔹 QR CODE (VERSÃO FINAL CORRETA)
 @router.get("/connections/qr")
 def get_qr(company_id: int):
 
@@ -137,20 +135,43 @@ def get_qr(company_id: int):
             timeout=10
         )
 
-        sessions = response.json()
+        try:
+            sessions = response.json()
+        except:
+            return {
+                "status": "ERROR",
+                "qr": None,
+                "error": "WAHA retornou resposta inválida"
+            }
 
-        session = next((s for s in sessions if s["name"] == session_name), None)
+        # 🔥 proteção total
+        if not isinstance(sessions, list):
+            return {
+                "status": "ERROR",
+                "qr": None,
+                "error": f"WAHA inválido: {sessions}"
+            }
+
+        session = next(
+            (s for s in sessions if s.get("name") == session_name),
+            None
+        )
 
         if not session:
             return {"status": "NOT_FOUND", "qr": None}
 
-        print("🔥 STATUS:", session.get("status"))
+        status = session.get("status")
+        print("🔥 STATUS:", status)
 
-        # 🔹 2. se já conectado, não precisa QR
-        if session.get("status") == "WORKING":
+        # 🔹 conectado
+        if status == "WORKING":
             return {"status": "CONNECTED", "qr": None}
 
-        # 🔹 3. buscar QR diretamente (SEM FILTRO)
+        # 🔹 se não está pronto pra QR
+        if status not in ["SCAN_QR_CODE", "STARTING"]:
+            return {"status": status, "qr": None}
+
+        # 🔥 NOVO WAHA → tenta screenshot
         qr_response = requests.get(
             f"{WAHA_URL}/api/screenshot",
             params={"session": session_name},
@@ -158,20 +179,24 @@ def get_qr(company_id: int):
             timeout=10
         )
 
-        print("📸 BYTES QR:", len(qr_response.content))
-
+        # 🔥 fallback se vier erro
         if qr_response.status_code != 200:
+            print("⚠️ screenshot falhou:", qr_response.text)
             return {
-                "status": "ERROR",
-                "qr": None,
-                "error": qr_response.text
+                "status": status,
+                "qr": None
             }
 
-        # 🔹 4. converter para base64
+        if not qr_response.content:
+            return {
+                "status": status,
+                "qr": None
+            }
+
         qr_base64 = base64.b64encode(qr_response.content).decode("utf-8")
 
         return {
-            "status": session.get("status"),
+            "status": status,
             "qr": f"data:image/png;base64,{qr_base64}"
         }
 

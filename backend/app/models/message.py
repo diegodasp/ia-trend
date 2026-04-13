@@ -21,3 +21,14 @@ class Message(Base):
     conversation_id = Column(Integer, ForeignKey("conversations.id"))
 
     conversation = relationship("Conversation")
+
+    # 🔥 NOVOS CAMPOS (MÍDIA)
+    message_type = Column(String, default="text")
+
+    media_url = Column(String, nullable=True)
+    media_mimetype = Column(String, nullable=True)
+    media_filename = Column(String, nullable=True)
+    media_error = Column(String, nullable=True)
+    media_status = Column(String, default="none")
+
+    external_message_id = Column(String, nullable=True)

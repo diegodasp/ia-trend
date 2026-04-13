@@ -48,7 +48,6 @@ from app.models.contact import Contact
 from app.core.company_context import get_company_id
 from sqlalchemy import func
 
-
 @router.get("/inbox")
 def inbox(
     company_id: int = Depends(get_company_id),
@@ -66,7 +65,12 @@ def inbox(
         .outerjoin(Contact, Conversation.contact_id == Contact.id)
         .join(Message, Message.conversation_id == Conversation.id)
         .filter(Conversation.company_id == company_id)
-        .group_by(Conversation.id, Conversation.contact_id, Conversation.stage_id, Contact.name)
+        .group_by(
+            Conversation.id,
+            Conversation.contact_id,
+            Conversation.stage_id,
+            Contact.name
+        )
         .order_by(func.max(Message.id).desc())
         .all()
     )
@@ -75,7 +79,7 @@ def inbox(
 
     for conv in conversations:
 
-        last_message = db.query(Message).filter(
+        last_msg = db.query(Message).filter(
             Message.id == conv.last_message_id
         ).first()
 
@@ -85,18 +89,24 @@ def inbox(
             Message.is_read == False
         ).count()
 
-        stage_id = conv.stage_id if conv.stage_id else 1
-
         result.append({
-            "conversation_id": conv.id,
+            "id": conv.id,
             "contact_id": conv.contact_id,
-            "contact_name": conv.name if conv.name else "Sem nome",
-            "last_message": last_message.content if last_message else "",
-            "unread": unread_count,
-            "stage_id": conv.stage_id
+            "stage_id": conv.stage_id if conv.stage_id else 1,
+            "name": conv.name if conv.name else "Sem Nome",
+
+            "last_message": {
+                "content": last_msg.content if last_msg else "",
+                "message_type": last_msg.message_type if last_msg else "text",
+                "media_filename": last_msg.media_filename if last_msg else None
+            },
+
+            "unread_count": unread_count
         })
 
     return result
+
+
 @router.patch("/conversations/{conversation_id}/move-stage")
 def move_conversation_stage(
     conversation_id: int,
@@ -151,3 +161,30 @@ def set_followup(
         "followup_at": conversation.followup_at,
         "followup_note": conversation.followup_note
     }
+
+from sqlalchemy import func
+from app.models.message import Message
+
+
+@router.get("/unread-count")
+def get_unread_counts(company_id: int, db: Session = Depends(get_db)):
+    results = (
+        db.query(
+            Message.conversation_id,
+            func.count(Message.id).label("unread_count")
+        )
+        .filter(
+            Message.is_read == False,
+            Message.sender == "client"
+        )
+        .group_by(Message.conversation_id)
+        .all()
+    )
+
+    return [
+        {
+            "conversation_id": r.conversation_id,
+            "unread_count": r.unread_count
+        }
+        for r in results
+    ]

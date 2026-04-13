@@ -9,7 +9,7 @@ def create_message(db, content, sender, conversation_id):
     new_message = Message(
         content=content,
         sender=sender,
-        is_read=is_read,
+        is_read=False,
         conversation_id=conversation_id,
         created_at=datetime.now(timezone.utc)
     )

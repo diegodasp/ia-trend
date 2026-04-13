@@ -1,0 +1,31 @@
+version: "3.8"
+
+services:
+  waha:
+    image: devlikeapro/waha-plus
+    container_name: waha
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      - WAHA_API_KEY=super123
+      - WAHA_DASHBOARD_USERNAME=admin
+      - WAHA_DASHBOARD_PASSWORD=admin123
+      - WHATSAPP_HOOK_URL=http://ia-trend-backend:8000/api/webhook
+      - WHATSAPP_HOOK_EVENTS=message
+    volumes:
+      - ./sessions:/app/sessions
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.waha.rule=Host(`trend.rspdataanalysis.com.br`) && PathPrefix(`/waha`)"
+      - "traefik.http.routers.waha.entrypoints=websecure"
+      - "traefik.http.routers.waha.tls=true"
+      - "traefik.http.services.waha.loadbalancer.server.port=3000"
+
+      - "traefik.http.middlewares.waha-strip.stripprefix.prefixes=/waha"
+      - "traefik.http.routers.waha.middlewares=waha-strip"
+
+    networks:
+      traefik-net:
+        external: true
+        name: n8n-traefik_app_network

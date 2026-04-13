@@ -55,14 +55,19 @@ async def send_message(message: MessageCreate, db: Session = Depends(get_db)):
 
     # 📤 ENVIA PARA O WAHA
     chat_id = contact.phone
-    if "@c.us" not in chat_id:
+
+    # 🔥 se já tiver sufixo, usa direto
+    if "@" in chat_id:
+        pass
+    else:
+        # fallback padrão antigo
         chat_id = f"{chat_id}@c.us"
 
     try:
         response = requests.post(
             "http://waha:3000/api/sendText",
             headers={
-                "X-Api-Key": "ac8be191b6a342e7b845d6b769abc272"
+                "X-Api-Key": "super123"
             },
             json={
                 "session": connection.session_name,  # 🔥 MULTI SESSÃO
@@ -108,6 +113,17 @@ def list_messages(db: Session = Depends(get_db)):
 # 💬 Mensagens de uma conversa
 @router.get("/conversations/{conversation_id}/messages")
 def get_conversation_messages(conversation_id: int, db: Session = Depends(get_db)):
+    
+    # 🔥 MARCAR COMO LIDA (mensagens do agent)
+    db.query(Message).filter(
+        Message.conversation_id == conversation_id,
+        Message.sender == "client",
+        Message.is_read == False
+    ).update({
+        Message.is_read: True
+    })
+
+    db.commit()
 
     messages = db.query(Message).filter(
         Message.conversation_id == conversation_id
@@ -163,10 +179,19 @@ async def receive_message(
         db.refresh(conversation)
 
     # 💬 Cria mensagem
+    from_me = payload.get("fromMe")
+
+    if from_me:
+        sender = "agent"
+        is_read = True
+    else:
+        sender = "client"
+        is_read = False
+
     message = Message(
         content=content,
-        sender="agent",
-        is_read=False,
+        sender=sender,
+        is_read=is_read,
         conversation_id=conversation.id,
         created_at=datetime.now(timezone.utc)
     )

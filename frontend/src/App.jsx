@@ -58,10 +58,11 @@ function App() {
   const [editedName, setEditedName] = useState("");
 
   const activeContact = conversations.find(
-      c => c.conversation_id === activeConversation
+      c => c.id === activeConversation
     )
 
-  
+  const [unreadCounts, setUnreadCounts] = useState({});
+
   const formatDateLabel = (date) => {
       if (!date) return ""
 
@@ -140,7 +141,7 @@ function App() {
       // Atualização local (UX instantânea)
       setConversations(prev =>
         prev.map(conv =>
-          conv.conversation_id == conversationId
+          conv.id == conversationId
             ? { ...conv, stage_id: parseInt(newStageId) }
             : conv
         )
@@ -168,7 +169,7 @@ function App() {
       if (data.type === "new_message") {
           loadInbox()
 
-          if (activeConversation === data.conversation_id) {
+          if (activeConversation === data.conversation_id || activeConversation === data.conversationId) {
             setMessages((prev) => [...prev, data])
           }
         }
@@ -192,6 +193,7 @@ function App() {
     loadStages()
     loadQuickReplies()
     loadStatus()
+    loadUnreadCounts()
   }, [])
 
   async function loadInbox() {
@@ -241,6 +243,37 @@ function App() {
     console.error("Erro quick replies:", err)
   }
  }
+
+
+
+const loadUnreadCounts = async () => {
+  try {
+    const res = await fetch(
+      "https://trend.rspdataanalysis.com.br/api/unread-count?company_id=1"
+    );
+
+    console.log("STATUS:", res.status);
+
+    const data = await res.json();
+
+    console.log("UNREAD RAW:", data);
+    console.log("TIPO:", typeof data);
+    console.log("É ARRAY?", Array.isArray(data));
+
+    const map = {};
+   data.forEach((item) => {
+      const convId = item.conversation_id || item.id;
+      map[convId] = item.unread_count ?? item.unread ?? 0;
+    });
+
+    console.log("UNREAD MAP:", map); // 👈 IMPORTANTE
+
+    setUnreadCounts(map);
+  } catch (err) {
+    console.error("Erro unread:", err);
+  }
+};
+
  
  async function loadStatus() {
   try {
@@ -275,6 +308,7 @@ function App() {
     }, 100)
 
     loadInbox()
+    loadUnreadCounts()
   }
 
   async function sendMessage(e) {
@@ -292,7 +326,7 @@ function App() {
       body: JSON.stringify({
         content,
         sender: "agent",
-        conversation_id: activeConversation
+        conversation_id: activeConversation || null
       })
     })
 
@@ -412,7 +446,7 @@ function App() {
             <img
               src={qr}
               alt="QR"
-              className="w-[350px] border-4 border-gray-300 rounded-lg shadow"
+              className="w-90 h-90 mx-auto"
             />
           </div>
         )}
@@ -426,7 +460,7 @@ function App() {
 
       {/* KANBAN BOARD */}
       <DragDropContext onDragEnd={onDragEnd}>
-        <div className="flex gap-4 p-4">
+        <div className="flex gap-4 p-4 overflow-x-auto overflow-y-hidden w-full h-[calc(100vh-120px)]">
 
           {stages.map(stage => (
             <Droppable droppableId={stage.id.toString()} key={stage.id}>
@@ -434,46 +468,64 @@ function App() {
                 <div
                   ref={provided.innerRef}
                   {...provided.droppableProps}
-                  className="w-64 bg-gray-100 rounded p-2"
+                  className="w-80 min-w-[200px] max-w-[200px] bg-gray-100 rounded p-2 flex flex-col max-h-full"
                 >
                   <div className="font-bold mb-2">
                     {stage.name}
                   </div>
 
+                  <div className="overflow-y-auto flex-1">
+
                   {conversationsByStage(stage.id).map((conv, index) => (
                     <Draggable
-                      key={conv.conversation_id}
-                      draggableId={conv.conversation_id.toString()}
+                      key={conv.id}
+                      draggableId={conv.id.toString()}
                       index={index}
                     >
+                      
                       {(provided, snapshot) => (
                         <div
                           ref={provided.innerRef}
                           {...provided.draggableProps}
                           {...provided.dragHandleProps}
-                          className={`p-2 mb-2 rounded shadow cursor-pointer ${
+                          className={`p-2 mb-2 rounded shadow cursor-pointer border-l-4 ${
                             snapshot.isDragging
-                              ? "bg-blue-100 scale-105"
-                              : "bg-white hover:bg-gray-50"
+                              ? "bg-blue-100 scale-105 border-blue-400"
+                              : conv.unread_count > 0
+                                ? "bg-green-50 hover:bg-green-100 border-green-500"
+                                : "bg-white hover:bg-gray-50 border-transparent"
                           } ${stageColors[conv.stage_id] || ""}`}
-                          onClick={() => openConversation(conv.conversation_id)}
+                          onClick={() => openConversation(conv.id)}
                         >
                           <div className="font-semibold">
-                            {formatContact(conv.contact_name)}
+                            {formatContact(conv.name || "Novo Cliente")}
                           </div>
 
-                          <div className="text-xs text-gray-500">
-                            {conv.last_message}
+                          <div className="text-xs text-gray-500 break-words whitespace-pre-wrap">
+                            {conv.last_message?.message_type === "image" && "🖼️ Imagem"}
+                            {conv.last_message?.message_type === "audio" && "🎧 Áudio"}
+                            {conv.last_message?.message_type === "video" && "🎥 Vídeo"}
+                            {conv.last_message?.message_type === "document" && "📄 Documento"}
+                            {(!conv.last_message?.message_type || conv.last_message?.message_type === "text") &&
+                              conv.last_message?.content}
                           </div>
 
                           <div className="text-xs font-semibold mt-1 text-gray-600">
                             {stages.find(s => s.id === conv.stage_id)?.name}
                           </div>
 
+                          {conv.unread_count > 0 && (
+                            <div className="mt-2 flex justify-end">
+                              <div className="bg-green-500 text-white text-xs min-w-[20px] h-5 px-1 flex items-center justify-center rounded-full">
+                                {conv.unread_count}
+                              </div>
+                            </div>
+                          )}
+
                         </div>
                       )}
                     </Draggable>
-                  ))}
+                  ))}</div>
 
                   {provided.placeholder}
                 </div>
@@ -554,6 +606,7 @@ function App() {
 
       <div className="flex-1 overflow-y-auto p-4 space-y-3 h-0">
         {groupedMessages.map((item, index) => {
+        
           if (item.type === "date") {
             return (
               <div
@@ -576,15 +629,55 @@ function App() {
                   : "bg-white border"
               }`}
             >
+              {console.log("MESSAGE:", m)}
               <div className="flex flex-col">
-                <span>{m.content}</span>
+
+                {m.message_type === "image" && (
+                  <img
+                    src={m.content}
+                    alt="media"
+                    className="max-w-[200px] rounded mt-1 cursor-pointer"
+                    onClick={() => window.open(m.content, "_blank")}
+                  />
+                )}
+
+                {m.message_type === "audio" && (
+                  <audio controls className="mt-1">
+                    <source src={m.content} type={m.media_mimetype || "audio/ogg"} />
+                    Seu navegador não suporta áudio
+                  </audio>
+                )}
+
+                {m.message_type === "document" && (
+                  <a
+                    href={m.content}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 underline mt-1"
+                  >
+                    📄 Abrir documento
+                  </a>
+                )}
+
+                {(!m.message_type || m.message_type === "text") && (
+                  <span className="whitespace-pre-wrap break-words">
+                    {m.content}
+                  </span>
+                )}
+
                 <span className="text-xs text-gray-500 mt-1 text-right">
                   {formatTime(m.created_at)}
                 </span>
+
+                {m.sender === "agent" && (
+                  <span className="text-[10px] text-gray-400 text-right">
+                    {m.is_read ? "✔✔" : "✔"}
+                  </span>
+                )}
               </div>
             </div>
           )
-        })})
+        })}
 
         {/* 🔥 ESSA LINHA É A CHAVE */}
         <div ref={messagesEndRef} />
